@@ -9,11 +9,21 @@ if (!API_URL) {
   console.warn('EXPO_PUBLIC_API_URL no está configurada — revisa el archivo .env');
 }
 
+// Los valores de header HTTP deben ser ASCII sin caracteres de control —
+// un string de nombre de dispositivo tal cual lo da el fabricante no tiene
+// esa garantía, y un valor de header inválido lanza una excepción dentro
+// de fetch/XMLHttpRequest en RN, lo que rompería cada llamada a la API en
+// toda la app. Se filtra todo lo que esté fuera de un rango ASCII
+// imprimible seguro antes de que llegue a un header.
 function sanitizeHeaderValue(value: string, maxLength = 60): string {
   const cleaned = value.replace(/[^\x20-\x7E]/g, '').trim();
   return (cleaned || 'Desconocido').slice(0, maxLength);
 }
 
+// Se envía en cada solicitud para que el rastro de auditoría del backend
+// (ver tabla auditoria) pueda atribuir cada acción a un dispositivo/
+// plataforma/versión de app reales, no solo a una IP. Se calcula una sola
+// vez — nunca cambian durante la vida de la app.
 const DEVICE_HEADERS: Record<string, string> = {
   'X-Device-Model': sanitizeHeaderValue(
     [Device.manufacturer, Device.modelName].filter(Boolean).join(' ') || Device.deviceName || 'Desconocido'
@@ -28,6 +38,9 @@ export class ApiError extends Error {
   }
 }
 
+// Se lanza cuando el refresh token en sí es inválido/expiró — quien llama
+// debe mandar al usuario de vuelta a la pantalla de iniciarSesion, no hay
+// recuperación automática.
 export class SessionExpiredError extends Error {}
 
 export type PublicUser = {
@@ -55,6 +68,9 @@ async function rawRequest(path: string, options: RequestInit) {
   return body;
 }
 
+// Un solo refresh en vuelo a la vez, compartido por cada quien que reciba
+// un 401 al mismo tiempo, para no gastar rotaciones de refresh token
+// compitiendo entre sí.
 let refreshPromise: Promise<string> | null = null;
 
 async function refreshAccessToken(): Promise<string> {
@@ -100,6 +116,10 @@ async function authedRequest(path: string, options: RequestInit = {}) {
   }
 }
 
+// El plan gratuito de Render puede tardar hasta ~50s en despertar una
+// instancia dormida — se usa para acotar la verificación de sesión al
+// arrancar, para que la app no se quede colgada con un backend frío y en
+// vez de eso caiga a la pantalla de iniciarSesion.
 export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('timeout')), ms);
@@ -193,6 +213,75 @@ export const transactionsApi = {
   },
 };
 
+export type ApiNotification = {
+  id: string;
+  title: string;
+  body: string;
+  icon: string;
+  iconBg: string;
+  iconFg: string;
+  unread: boolean;
+  createdAt: string;
+};
+
+export const notificationsApi = {
+  async list(limit = 50): Promise<ApiNotification[]> {
+    const data: { items: ApiNotification[] } = await authedRequest(`/api/notifications?limit=${limit}`);
+    return data.items;
+  },
+
+  async markAllRead() {
+    await authedRequest('/api/notifications/read-all', { method: 'POST' });
+  },
+
+  async markRead(id: string) {
+    await authedRequest(`/api/notifications/${id}/read`, { method: 'POST' });
+  },
+
+  async deleteAll() {
+    await authedRequest('/api/notifications', { method: 'DELETE' });
+  },
+};
+
+export type ApiPayee = {
+  id: string;
+  name: string;
+  bank: string;
+  accountNumber: string;
+  initials: string;
+  inactive: boolean;
+};
+
+export const payeesApi = {
+  async list(): Promise<ApiPayee[]> {
+    const data: { items: ApiPayee[] } = await authedRequest('/api/payees');
+    return data.items;
+  },
+
+  async create(input: { name: string; bank: string; accountNumber: string }): Promise<ApiPayee> {
+    return authedRequest('/api/payees', { method: 'POST', body: JSON.stringify(input) });
+  },
+};
+
+export type TransferReceiptResponse = {
+  transactionId: string;
+  amount: number;
+  concept: string;
+  payee: { name: string; bank: string; accountNumber: string };
+  reference: string;
+  createdAt: string;
+};
+
+export const transfersApi = {
+  async requestOtp() {
+    await authedRequest('/api/transfers/otp/request', { method: 'POST' });
+  },
+
+  async execute(input: { payeeId: string; amount: number; concept: string; otpCode: string }): Promise<TransferReceiptResponse> {
+    return authedRequest('/api/transfers', { method: 'POST', body: JSON.stringify(input) });
+  },
+};
+
 export const profileApi = {
   async requestOtp() {
     await authedRequest('/api/profile/otp/request', { method: 'POST' });
@@ -219,6 +308,140 @@ export const profileApi = {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword, otpCode }),
     });
+  },
+};
+
+export type SecurityAlerts = { compra: boolean; retiro: boolean; login: boolean; promo: boolean };
+export type SecurityLimits = { limitOnline: number; limitAtm: number; geoPeru: boolean; geoIntl: boolean };
+export type SecuritySession = { id: string; device: string; ip: string | null; createdAt: string; current: boolean };
+
+export const securityApi = {
+  async getAlerts(): Promise<SecurityAlerts> {
+    return authedRequest('/api/security/alerts');
+  },
+
+  async updateAlerts(alertas: SecurityAlerts): Promise<SecurityAlerts> {
+    return authedRequest('/api/security/alerts', { method: 'PUT', body: JSON.stringify(alertas) });
+  },
+
+  async getLimits(): Promise<SecurityLimits> {
+    return authedRequest('/api/security/limits');
+  },
+
+  async updateLimits(limits: SecurityLimits): Promise<SecurityLimits> {
+    return authedRequest('/api/security/limits', { method: 'PUT', body: JSON.stringify(limits) });
+  },
+
+  async listSessions(refreshToken: string): Promise<SecuritySession[]> {
+    const data: { items: SecuritySession[] } = await authedRequest('/api/security/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
+    });
+    return data.items;
+  },
+
+  async revocarSesion(id: string) {
+    await authedRequest(`/api/security/sessions/${id}`, { method: 'DELETE' });
+  },
+
+  async revocarOtrasSesiones(refreshToken: string) {
+    await authedRequest('/api/security/sessions/revoke-others', { method: 'POST', body: JSON.stringify({ refreshToken }) });
+  },
+};
+
+export const statementsApi = {
+  async send(month: number, year: number) {
+    await authedRequest('/api/statements/send', { method: 'POST', body: JSON.stringify({ month, year }) });
+  },
+};
+
+export type ApiBill = {
+  id: string;
+  billerKey: string;
+  supplyNumber: string;
+  name: string;
+  meta: string;
+  icon: string;
+  amount: number;
+  dueDate: string;
+  consumption: string | null;
+  paid: boolean;
+  suspended: boolean;
+};
+
+export type Biller = {
+  key: string;
+  name: string;
+  category: 'luz' | 'agua' | 'gas' | 'movil' | 'cable' | 'banco' | 'seguro' | 'educacion' | 'municipalidad';
+  icon: string;
+  iconBg: string;
+  iconFg: string;
+  fieldLabel: string;
+  fieldPlaceholder: string;
+};
+
+export const billsApi = {
+  async list(): Promise<ApiBill[]> {
+    const data: { items: ApiBill[] } = await authedRequest('/api/bills');
+    return data.items;
+  },
+
+  async catalog(): Promise<Biller[]> {
+    const data: { items: Biller[] } = await authedRequest('/api/bills/catalog');
+    return data.items;
+  },
+
+  async affiliate(billerKey: string, supplyNumber: string): Promise<ApiBill> {
+    return authedRequest('/api/bills/affiliate', { method: 'POST', body: JSON.stringify({ billerKey, supplyNumber }) });
+  },
+
+  async pay(id: string) {
+    await authedRequest(`/api/bills/${id}/pay`, { method: 'POST' });
+  },
+
+  async suspend(id: string): Promise<ApiBill> {
+    return authedRequest(`/api/bills/${id}/suspend`, { method: 'POST' });
+  },
+
+  async resume(id: string): Promise<ApiBill> {
+    return authedRequest(`/api/bills/${id}/resume`, { method: 'POST' });
+  },
+};
+
+export type ApiWithdrawal = { id: string; code: string; amount: number; expiresAt: string };
+
+export const withdrawalsApi = {
+  async create(amount: number): Promise<ApiWithdrawal> {
+    return authedRequest('/api/withdrawals', { method: 'POST', body: JSON.stringify({ amount }) });
+  },
+
+  async cancel(id: string) {
+    await authedRequest(`/api/withdrawals/${id}/cancel`, { method: 'POST' });
+  },
+
+  async renew(id: string): Promise<ApiWithdrawal> {
+    return authedRequest(`/api/withdrawals/${id}/renew`, { method: 'POST' });
+  },
+};
+
+export type QrPaymentReceipt = { transactionId: string; merchant: string; amount: number; createdAt: string };
+
+export const qrApi = {
+  async pay(merchant: string, amount: number): Promise<QrPaymentReceipt> {
+    return authedRequest('/api/qr/pay', { method: 'POST', body: JSON.stringify({ merchant, amount }) });
+  },
+};
+
+export type AuditClientEvent = {
+  action: string;
+  screen?: string;
+  success?: boolean;
+  metadata?: Record<string, unknown>;
+};
+
+export const auditApi = {
+  async sendEvents(events: AuditClientEvent[]): Promise<void> {
+    await authedRequest('/api/audit/events', { method: 'POST', body: JSON.stringify({ events }) });
   },
 };
 

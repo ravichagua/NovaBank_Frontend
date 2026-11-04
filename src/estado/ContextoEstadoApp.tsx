@@ -1,16 +1,28 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Session, Tx } from './tipos';
+import { NotificationItem, Payee, ServiceBill, Session, Tx } from './tipos';
 import { DatosDni } from '../libreria/dni';
 import {
   AccountSummary,
   accountApi,
+  ApiBill,
+  ApiNotification,
+  ApiPayee,
   ApiTransaction,
   ApiError,
   authApi,
+  billsApi,
+  notificationsApi,
+  payeesApi,
   profileApi,
   PublicUser,
+  qrApi,
+  securityApi,
+  SecurityAlerts,
+  SecuritySession,
   transactionsApi,
+  transfersApi,
   verificationApi,
+  withdrawalsApi,
   withTimeout,
 } from '../libreria/api';
 import { obtenerTokenAcceso, obtenerUltimoCorreo, obtenerTokenRefresco, guardarUltimaCuenta } from '../libreria/tokensSeguros';
@@ -42,6 +54,52 @@ function aTransaccionLocal(t: ApiTransaction): Tx {
   };
 }
 
+function aNotificacionLocal(n: ApiNotification): NotificationItem {
+  const creada = new Date(n.createdAt);
+  const ahora = new Date();
+  const inicioDelDia = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diasAtras = Math.round((inicioDelDia(ahora) - inicioDelDia(creada)) / 86_400_000);
+  const grupo: NotificationItem['group'] = diasAtras <= 0 ? 'Hoy' : diasAtras === 1 ? 'Ayer' : 'Esta semana';
+  return {
+    id: n.id,
+    title: n.title,
+    body: n.body,
+    icon: n.icon,
+    iconBg: n.iconBg,
+    iconFg: n.iconFg,
+    unread: n.unread,
+    group: grupo,
+    time: creada.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
+  };
+}
+
+function aDestinatarioLocal(p: ApiPayee): Payee {
+  return { id: p.id, name: p.name, bank: p.bank, account: p.accountNumber, iniciales: p.initials, inactive: p.inactive };
+}
+
+function aReciboLocal(b: ApiBill): ServiceBill {
+  const vencimiento = new Date(b.dueDate);
+  const ahora = new Date();
+  const diasHasta = Math.ceil((vencimiento.getTime() - ahora.getTime()) / 86_400_000);
+  const periodo = vencimiento.toLocaleDateString('es-PE', { month: 'long', year: 'numeric' });
+  return {
+    id: b.id,
+    billerKey: b.billerKey,
+    supplyNumber: b.supplyNumber,
+    name: b.name,
+    meta: b.meta,
+    icon: b.icon,
+    amount: b.amount,
+    due: b.paid ? 'Al día' : `Vence ${vencimiento.getDate()} ${vencimiento.toLocaleDateString('es-PE', { month: 'short' })}`,
+    dueColor: b.paid ? 'ok' : diasHasta <= 5 ? 'warn' : 'ok',
+    period: periodo.charAt(0).toUpperCase() + periodo.slice(1),
+    expiry: vencimiento.toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' }),
+    consumption: b.consumption ?? '',
+    paid: b.paid,
+    suspended: b.suspended,
+  };
+}
+
 const TIEMPO_LIMITE_VERIFICACION_SESION_MS = 12_000;
 const RE_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -64,6 +122,11 @@ function aplicarUsuarioApi(u: Usuario, apiUser: PublicUser): Usuario {
     email: apiUser.email,
     dni: apiUser.dni ?? u.dni,
     phone: apiUser.phone ?? u.phone,
+    // El servidor nunca devuelve la contraseña (está hasheada) — este campo
+    // es solo un lugar transitorio en `usuarioPendiente` durante el registro
+    // (ver iniciarRegistro/completarRegistro abajo), siempre vacío en el
+    // usuario autenticado real. Los cambios reales de contraseña pasan por
+    // profileApi.
     password: '',
   };
 }
@@ -82,7 +145,18 @@ type Usuario = {
   cardExpiry: string;
 };
 
-type PropositoOtp = 'register' | 'recover' | 'edit' | null;
+type PropositoOtp = 'register' | 'transfer' | 'recover' | 'edit' | null;
+
+export type ComprobanteTransferencia = {
+  amount: number;
+  payee: Payee;
+  concept: string;
+  reference: string;
+  date: string;
+  rejected: boolean;
+  reasonCode?: string;
+  reasonLabel?: string;
+};
 
 const usuarioPorDefecto: Usuario = {
   name: 'Ana Quispe Rojas',
@@ -100,6 +174,10 @@ const usuarioPorDefecto: Usuario = {
 
 function generarOtp() {
   return String(Math.floor(100000 + Math.random() * 900000));
+}
+function formatearAhora() {
+  const fecha = new Date();
+  return fecha.toLocaleDateString('es-PE') + ' · ' + fecha.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
 }
 
 export function usarEstadoAppInterno() {
@@ -119,8 +197,12 @@ export function usarEstadoAppInterno() {
   const [cargandoCuenta, setAccountLoading] = useState(false);
 
   const [transacciones, setTransactions] = useState<Tx[]>([]);
+  const [destinatarios, setPayees] = useState<Payee[]>([]);
+  const [notificaciones, setNotifications] = useState<NotificationItem[]>([]);
+  const [servicios, setServices] = useState<ServiceBill[]>([]);
 
   const [tarjetaBloqueada, setCardBlocked] = useState(false);
+  const [modoPanico, setPanicMode] = useState(false);
 
   const [intentos, setAttempts] = useState(0);
   const [bloqueadoHasta, setBlockedUntil] = useState<number | null>(null);
@@ -128,12 +210,24 @@ export function usarEstadoAppInterno() {
   const [otp, setOtp] = useState<string | null>(null);
   const [propositoOtp, setPropositoOtp] = useState<PropositoOtp>(null);
   const [otpDeadline, setOtpDeadline] = useState<number>(0);
-  const [_contextoOtp, setOtpContext] = useState<any>(null);
+  const [contextoOtp, setOtpContext] = useState<any>(null);
 
+  const [limiteEnLinea, setLimiteEnLinea] = useState(1500);
+  const [limiteCajero, setLimiteCajero] = useState(700);
+  const [geoPeru, setGeoPeru] = useState(true);
+  const [geoInternacional, setGeoInternacional] = useState(false);
+  const [alertas, setAlerts] = useState<SecurityAlerts>({ compra: true, retiro: true, login: true, promo: false });
+  const [sesiones, setSessions] = useState<SecuritySession[]>([]);
+
+  const [retiro, setWithdraw] = useState<{ id: string; code: string; qr: string; deadline: number; amount: number } | null>(null);
   const [dniEscaneado, setDniEscaneado] = useState<DatosDni | null>(null);
   const [fotoFrenteDni, setFotoFrenteDni] = useState<string | null>(null);
   const [numeroFrenteDni, setNumeroFrenteDni] = useState<string | null>(null);
   const [selfiePendiente, setSelfiePendiente] = useState<string | null>(null);
+  // Se guarda el código apenas se verifica el correo en el formulario de
+  // registro (mucho antes de terminar la captura de DNI/rostro), para
+  // volver a enviarlo tal cual al completar el registro más adelante — el
+  // backend lo valida otra vez ahí (y recién ahí lo consume).
   const [otpCorreoVerificado, setOtpCorreoVerificado] = useState<string | null>(null);
 
   const lastActivity = useRef(Date.now());
@@ -142,28 +236,25 @@ export function usarEstadoAppInterno() {
     if (expirado) setExpirado(false);
   }, [expirado]);
 
+  // Compartido por la verificación de arranque en frío de abajo y por el
+  // botón biométrico de la pantalla de iniciarSesion: si hay una sesión todavía
+  // válida guardada, esto es lo que en realidad la restaura. El éxito
+  // biométrico por sí solo nunca habla con el backend — solo controla si
+  // esto se ejecuta, igual que escribir una contraseña controlaría una
+  // llamada nueva a iniciarSesion().
   const restaurarSesion = useCallback(async (): Promise<boolean> => {
     try {
       const [accessToken, refreshToken] = await Promise.all([obtenerTokenAcceso(), obtenerTokenRefresco()]);
-      if (!accessToken && !refreshToken) {
-        setSesion('out');
-        return false;
-      }
+      if (!accessToken && !refreshToken) return false;
       const apiUser = await withTimeout(authApi.me(), TIEMPO_LIMITE_VERIFICACION_SESION_MS);
       setUser((u) => aplicarUsuarioApi(u, apiUser));
       setSesion('in');
       tocar();
       return true;
     } catch {
-      setSesion('out');
       return false;
     }
   }, [tocar]);
-
-  // Restauración silenciosa en el arranque en frío
-  useEffect(() => {
-    restaurarSesion();
-  }, [restaurarSesion]);
 
   const applyAccountSummary = useCallback((summary: AccountSummary) => {
     setAvailable(summary.availableBalance);
@@ -183,17 +274,29 @@ export function usarEstadoAppInterno() {
     }));
   }, []);
 
+  // Trae el saldo/tarjeta/historial de transacciones reales del backend —
+  // se llama una vez que la sesión ya está activa (ver el efecto de abajo),
+  // y se expone para que cualquier pantalla que cambie la cuenta pueda
+  // pedir una copia fresca.
   const refrescarCuenta = useCallback(async () => {
     setAccountLoading(true);
     try {
-      const [summary, txs] = await Promise.all([
+      const [summary, txs, notifs, payeeList, billList] = await Promise.all([
         accountApi.get(),
         transactionsApi.list(50),
+        notificationsApi.list(50),
+        payeesApi.list(),
+        billsApi.list(),
       ]);
       applyAccountSummary(summary);
       setTransactions(txs.map(aTransaccionLocal));
+      setNotifications(notifs.map(aNotificacionLocal));
+      setPayees(payeeList.map(aDestinatarioLocal));
+      setServices(billList.map(aReciboLocal));
     } catch {
-      // Se deja lo último que se cargó tal cual.
+      // Se deja lo último que se cargó tal cual — una falla pasajera aquí
+      // no debería dejar en blanco la pantalla de inicio que el usuario
+      // está viendo.
     } finally {
       setAccountLoading(false);
     }
@@ -203,7 +306,96 @@ export function usarEstadoAppInterno() {
     if (sesion === 'in') refrescarCuenta();
   }, [sesion, refrescarCuenta]);
 
-  // Vigilante de inactividad
+  // Los datos de Centro de Seguridad (alertas/límites/sesiones) solo se
+  // piden cuando se monta una pantalla que realmente los muestra, en vez de
+  // en cada refrescarCuenta — no respaldan nada en la pantalla de Inicio.
+  const cargarSeguridad = useCallback(async () => {
+    try {
+      const refreshToken = await obtenerTokenRefresco();
+      const [alertsRes, limitsRes, sessionsRes] = await Promise.all([
+        securityApi.getAlerts(),
+        securityApi.getLimits(),
+        refreshToken ? securityApi.listSessions(refreshToken) : Promise.resolve([]),
+      ]);
+      setAlerts(alertsRes);
+      setLimiteEnLinea(limitsRes.limitOnline);
+      setLimiteCajero(limitsRes.limitAtm);
+      setGeoPeru(limitsRes.geoPeru);
+      setGeoInternacional(limitsRes.geoIntl);
+      setSessions(sessionsRes);
+    } catch {
+      // Se deja lo último que se cargó tal cual.
+    }
+  }, []);
+
+  const saveAlerts = useCallback(async (next: SecurityAlerts) => {
+    const prev = alertas;
+    setAlerts(next); // optimistic
+    try {
+      const saved = await securityApi.updateAlerts(next);
+      setAlerts(saved);
+    } catch {
+      setAlerts(prev);
+    }
+  }, [alertas]);
+
+  const guardarLimites = useCallback(async (next: { limiteEnLinea: number; limiteCajero: number; geoPeru: boolean; geoInternacional: boolean }) => {
+    try {
+      const saved = await securityApi.updateLimits({
+        limitOnline: next.limiteEnLinea,
+        limitAtm: next.limiteCajero,
+        geoPeru: next.geoPeru,
+        geoIntl: next.geoInternacional,
+      });
+      setLimiteEnLinea(saved.limitOnline);
+      setLimiteCajero(saved.limitAtm);
+      setGeoPeru(saved.geoPeru);
+      setGeoInternacional(saved.geoIntl);
+    } catch {
+      // El slider/interruptor ya refleja el valor intentado localmente; una
+      // falla silenciosa aquí solo significa que no se guardó esta vez.
+    }
+  }, []);
+
+  const revocarSesion = useCallback(async (id: string) => {
+    setSessions((s) => s.filter((x) => x.id !== id)); // optimistic
+    try {
+      await securityApi.revocarSesion(id);
+    } catch {
+      cargarSeguridad();
+    }
+  }, [cargarSeguridad]);
+
+  const revocarOtrasSesiones = useCallback(async () => {
+    const refreshToken = await obtenerTokenRefresco();
+    if (!refreshToken) return;
+    setSessions((s) => s.filter((x) => x.current)); // optimistic
+    try {
+      await securityApi.revocarOtrasSesiones(refreshToken);
+    } catch {
+      cargarSeguridad();
+    }
+  }, [cargarSeguridad]);
+
+  // En un arranque en frío (y cada vez que la app vuelve de estar cerrada
+  // o en segundo plano), siempre se aterriza en la pantalla de iniciarSesion en
+  // vez de volver a entrar en silencio — igual que cualquier app bancaria
+  // real. Una sesión todavía válida queda intacta en el almacenamiento y
+  // la pantalla de iniciarSesion muestra su modo rápido de nombre + huella para
+  // ella (ver restaurarSesion arriba), pero retomarla de verdad siempre
+  // requiere un toque explícito de huella o la contraseña.
+  useEffect(() => {
+    setSesion('out');
+  }, []);
+
+  // Vigilante de inactividad: un intervalo ligero que solo toca el estado
+  // cuando de verdad se cruza el umbral de 3 minutos de inactividad, para
+  // que escribir normalmente nunca dispare un re-render por esta
+  // verificación. Los tokens se dejan intactos a propósito aquí — esto solo
+  // bloquea la interfaz (cae al modo rápido con huella de la pantalla de
+  // iniciarSesion), no revoca la sesión de fondo, ya que la cuenta sigue "con
+  // sesión iniciada" en lo que respecta al backend y una huella válida del
+  // dispositivo debería bastar para retomarla.
   useEffect(() => {
     if (sesion !== 'in') return;
     const id = setInterval(() => {
@@ -216,7 +408,12 @@ export function usarEstadoAppInterno() {
     return () => clearInterval(id);
   }, [sesion]);
 
-  const hasActiveTimer = otpDeadline > Date.now() || !!bloqueadoHasta;
+  // `ahora` solo necesita avanzar mientras haya de verdad una cuenta
+  // regresiva visible en algún lado (reenvío de OTP, bloqueo de iniciarSesion,
+  // código de retiro sin tarjeta). Hacerlo avanzar siempre re-renderizaba
+  // cada pantalla cada segundo, incluso a mitad de tecleo en formularios
+  // simples sin ningún temporizador.
+  const hasActiveTimer = otpDeadline > Date.now() || !!bloqueadoHasta || !!retiro;
   useEffect(() => {
     if (!hasActiveTimer) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -232,6 +429,9 @@ export function usarEstadoAppInterno() {
   }, [tiempoBloqueoRestante, bloqueadoHasta]);
 
   const otpRestante = Math.max(0, Math.round((otpDeadline - ahora) / 1000));
+
+  const retiroRestante = retiro ? Math.max(0, Math.round((retiro.deadline - ahora) / 1000)) : 0;
+  const retiroExpirado = !!retiro && retiroRestante === 0;
 
   const iniciarOtp = useCallback((purpose: PropositoOtp, ctx?: any) => {
     const code = generarOtp();
@@ -266,6 +466,10 @@ export function usarEstadoAppInterno() {
     setPendingUser(u);
   }, []);
 
+  // Verificación temprana del correo, hecha en el propio formulario de
+  // registro apenas se escribe — no consume el código en el servidor (ver
+  // verificarOtpRegistroPrevio), solo confirma que es correcto y lo guarda
+  // para reenviarlo tal cual cuando el registro se complete de verdad.
   const verificarCorreoRegistro = useCallback(async (correo: string, codigo: string): Promise<{ ok: true } | { ok: false; message: string }> => {
     try {
       await verificationApi.verifyRegisterOtp(correo, codigo);
@@ -291,6 +495,12 @@ export function usarEstadoAppInterno() {
         selfie: selfiePendiente ?? undefined,
       });
       setUser(aplicarUsuarioApi(usuarioPendiente, apiUser));
+      // aplicarUsuarioApi solo transfiere nombre/correo/dni/teléfono — el número
+      // de cuenta/CCI/tarjeta reales solo existen una vez que el backend
+      // los crea durante register(), así que se traen ahora. De lo
+      // contrario PantallaRegistroCompleto (que se muestra a continuación, antes
+      // de que `sesion` llegue a 'in') mostraría los valores falsos de
+      // relleno que hubiera en usuarioPorDefecto.
       await refrescarCuenta();
       await guardarUltimaCuenta(usuarioPendiente.email, apiUser.fullName);
       setPendingUser(null);
@@ -335,6 +545,10 @@ export function usarEstadoAppInterno() {
     }
   }, [intentos, tiempoBloqueoRestante, bloqueadoHasta, tocar]);
 
+  // Login rápido con Face ID: compara una selfie nueva contra las fotos de
+  // referencia guardadas durante el registro (foto del DNI + selfie del
+  // registro), para la cuenta que haya iniciado sesión con éxito por
+  // última vez en este dispositivo.
   const iniciarSesionConRostro = useCallback(async (selfieBase64: string) => {
     if (bloqueadoHasta && tiempoBloqueoRestante > 0) return { ok: false as const, reason: 'blocked' as const };
 
@@ -372,21 +586,117 @@ export function usarEstadoAppInterno() {
   }, []);
 
   const solicitarBloqueoTarjeta = useCallback(async (next: boolean) => {
-    setCardBlocked(next);
+    setCardBlocked(next); // optimistic — reconciled from the server response
     try {
       const res = await accountApi.setCardBlocked(next);
       setCardBlocked(res.cardBlocked);
       return { ok: true as const };
     } catch (err) {
-      setCardBlocked(!next);
+      setCardBlocked(!next); // revert on failure
       return { ok: false as const, message: err instanceof ApiError ? err.message : 'No se pudo actualizar la tarjeta. Intenta de nuevo.' };
     }
   }, []);
 
+  // "Bloquear todo" real: bloquea la tarjeta del lado del servidor (el
+  // mismo endpoint que el interruptor de la pantalla de Tarjeta) y revoca
+  // cualquier otra sesión activa, para que un celular perdido/robado no
+  // pueda seguir usando una sesión abierta en otro lado.
+  const abrirPanico = useCallback(() => {
+    setPanicMode(true);
+    solicitarBloqueoTarjeta(true);
+    revocarOtrasSesiones();
+  }, [solicitarBloqueoTarjeta, revocarOtrasSesiones]);
+  const cerrarPanico = useCallback(() => {
+    setPanicMode(false);
+    solicitarBloqueoTarjeta(false);
+  }, [solicitarBloqueoTarjeta]);
+
+  // Solo controla la cuenta regresiva local de reenvío en la interfaz (ver
+  // iniciarRecuperacion arriba) — el código real se envía y se verifica contra el
+  // backend.
+  const solicitarOtpTransferencia = useCallback(async () => {
+    try {
+      await transfersApi.requestOtp();
+      iniciarOtp('transfer');
+      return { ok: true as const };
+    } catch (err) {
+      return { ok: false as const, message: err instanceof ApiError ? err.message : 'No se pudo enviar el código. Intenta de nuevo.' };
+    }
+  }, [iniciarOtp]);
+
+  const agregarDestinatario = useCallback(async (input: { name: string; bank: string; accountNumber: string }) => {
+    try {
+      const created = await payeesApi.create(input);
+      const payee = aDestinatarioLocal(created);
+      setPayees((p) => [...p, payee]);
+      return payee;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const ejecutarTransferencia = useCallback(
+    async (payeeId: string, amount: number, concept: string, otpCode: string) => {
+      try {
+        const res = await transfersApi.execute({ payeeId, amount, concept, otpCode });
+        const payee = destinatarios.find((p) => p.id === payeeId) ?? {
+          id: payeeId,
+          name: res.payee.name,
+          bank: res.payee.bank,
+          account: res.payee.accountNumber,
+          iniciales: inicialesDe(res.payee.name),
+        };
+        const created = new Date(res.createdAt);
+        const receipt: ComprobanteTransferencia = {
+          amount: res.amount,
+          payee,
+          concept: res.concept,
+          reference: res.reference,
+          date: `${created.toLocaleDateString('es-PE')} · ${created.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}`,
+          rejected: false,
+        };
+        // Se vuelve a pedir en vez de parchar el estado localmente — este
+        // es el único lugar que de verdad movió dinero real, así que el
+        // saldo/historial mostrado después debe venir directo del libro
+        // contable, no de una suposición.
+        refrescarCuenta();
+        return { ok: true as const, receipt };
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 422) {
+          const payee = destinatarios.find((p) => p.id === payeeId)!;
+          const details = err.details as Record<string, unknown> | undefined;
+          const receipt: ComprobanteTransferencia = {
+            amount,
+            payee,
+            concept,
+            reference: '',
+            date: formatearAhora(),
+            rejected: true,
+            reasonCode: typeof details?.reasonCode === 'string' ? details.reasonCode : undefined,
+            reasonLabel: typeof details?.reasonLabel === 'string' ? details.reasonLabel : err.message,
+          };
+          return { ok: true as const, receipt };
+        }
+        const message = err instanceof ApiError ? err.message : 'No se pudo completar la transferencia. Intenta de nuevo.';
+        return { ok: false as const, message };
+      }
+    },
+    [destinatarios, refrescarCuenta]
+  );
+
+  // Ahora solo controla la cuenta regresiva local de reenvío en la
+  // interfaz — el código real se envía y se verifica contra el backend
+  // (ver authApi.requestPasswordReset / confirmPasswordReset), esto ya no
+  // genera un código utilizable por sí mismo.
   const iniciarRecuperacion = useCallback((identifier: string) => {
     iniciarOtp('recover', { identifier });
   }, [iniciarOtp]);
 
+  // Los cambios de campos del perfil (correo/teléfono/contraseña) se
+  // confirman con un código real enviado por correo a la dirección actual
+  // de la cuenta — esto solo controla la cuenta regresiva local de reenvío
+  // en la interfaz, el código en sí se genera y se revisa del lado del
+  // servidor.
   const solicitarOtpPerfil = useCallback(async () => {
     try {
       await profileApi.requestOtp();
@@ -427,6 +737,102 @@ export function usarEstadoAppInterno() {
     }
   }, []);
 
+  // Retiro sin tarjeta: el monto de verdad se debita del lado del servidor
+  // en el momento en que se genera un código (aquí no hay una red de
+  // cajeros real contra la cual canjearlo después) — cancelar emite un
+  // reembolso real, renovar rota el código sin mover dinero de nuevo.
+  const generarRetiro = useCallback(async (amount: number) => {
+    try {
+      const w = await withdrawalsApi.create(amount);
+      setWithdraw({ id: w.id, code: w.code, qr: `NOVABANK|WD|${w.code}|${w.amount}`, deadline: new Date(w.expiresAt).getTime(), amount: w.amount });
+      refrescarCuenta();
+      return { ok: true as const };
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 422) {
+        const details = err.details as Record<string, unknown> | undefined;
+        return { ok: false as const, message: typeof details?.reasonLabel === 'string' ? details.reasonLabel : err.message };
+      }
+      return { ok: false as const, message: err instanceof ApiError ? err.message : 'No se pudo generar la clave. Intenta de nuevo.' };
+    }
+  }, [refrescarCuenta]);
+
+  const cancelarRetiro = useCallback(() => {
+    if (!retiro) return;
+    const id = retiro.id;
+    setWithdraw(null); // optimistic
+    withdrawalsApi.cancel(id).then(refrescarCuenta).catch(() => {});
+  }, [retiro, refrescarCuenta]);
+
+  const renovarRetiro = useCallback(async () => {
+    if (!retiro) return;
+    try {
+      const w = await withdrawalsApi.renew(retiro.id);
+      setWithdraw({ id: w.id, code: w.code, qr: `NOVABANK|WD|${w.code}|${w.amount}`, deadline: new Date(w.expiresAt).getTime(), amount: w.amount });
+    } catch {
+      // se deja el estado expirado tal cual; el botón sigue disponible para reintentar
+    }
+  }, [retiro]);
+
+  const pagarRecibo = useCallback(async (billId: string) => {
+    try {
+      await billsApi.pay(billId);
+      refrescarCuenta();
+      return { ok: true as const };
+    } catch (err) {
+      return { ok: false as const, message: err instanceof ApiError ? err.message : 'No se pudo pagar el servicio. Intenta de nuevo.' };
+    }
+  }, [refrescarCuenta]);
+
+  const afiliarServicio = useCallback(async (billerKey: string, supplyNumber: string) => {
+    try {
+      const bill = await billsApi.affiliate(billerKey, supplyNumber);
+      refrescarCuenta(); // pulls the (new or existing) bill into `servicios` too
+      return { ok: true as const, bill: aReciboLocal(bill) };
+    } catch (err) {
+      return { ok: false as const, message: err instanceof ApiError ? err.message : 'No se pudo consultar el servicio. Intenta de nuevo.' };
+    }
+  }, [refrescarCuenta]);
+
+  const suspenderRecibo = useCallback(async (billId: string) => {
+    try {
+      const bill = await billsApi.suspend(billId);
+      refrescarCuenta();
+      return { ok: true as const, bill: aReciboLocal(bill) };
+    } catch (err) {
+      return { ok: false as const, message: err instanceof ApiError ? err.message : 'No se pudo suspender el servicio. Intenta de nuevo.' };
+    }
+  }, [refrescarCuenta]);
+
+  const reanudarRecibo = useCallback(async (billId: string) => {
+    try {
+      const bill = await billsApi.resume(billId);
+      refrescarCuenta();
+      return { ok: true as const, bill: aReciboLocal(bill) };
+    } catch (err) {
+      return { ok: false as const, message: err instanceof ApiError ? err.message : 'No se pudo reactivar el servicio. Intenta de nuevo.' };
+    }
+  }, [refrescarCuenta]);
+
+  const pagarQr = useCallback(async (merchant: string, amount: number) => {
+    try {
+      const receipt = await qrApi.pay(merchant, amount);
+      refrescarCuenta();
+      return { ok: true as const, receipt };
+    } catch (err) {
+      return { ok: false as const, message: err instanceof ApiError ? err.message : 'No se pudo completar el pago. Intenta de nuevo.' };
+    }
+  }, [refrescarCuenta]);
+
+  const pagarTarjeta = useCallback(async (amount: number) => {
+    try {
+      const summary = await accountApi.pagarTarjeta(amount);
+      applyAccountSummary(summary);
+      return { ok: true as const };
+    } catch (err) {
+      return { ok: false as const, message: err instanceof ApiError ? err.message : 'No se pudo procesar el pago. Intenta de nuevo.' };
+    }
+  }, [applyAccountSummary]);
+
   const revelarCvv = useCallback(async (otpCode: string) => {
     try {
       const { cvv } = await accountApi.revelarCvv(otpCode);
@@ -436,24 +842,48 @@ export function usarEstadoAppInterno() {
     }
   }, []);
 
+  const marcarTodasNotifLeidas = useCallback(() => {
+    setNotifications((n) => n.map((x) => ({ ...x, unread: false })));
+    notificationsApi.markAllRead().catch(() => {});
+  }, []);
+  const marcarNotifLeida = useCallback((id: string) => {
+    setNotifications((n) => n.map((x) => (x.id === id ? { ...x, unread: false } : x)));
+    notificationsApi.markRead(id).catch(() => {});
+  }, []);
+  const limpiarNotificaciones = useCallback(() => {
+    setNotifications([]); // optimistic
+    notificationsApi.deleteAll().catch(() => refrescarCuenta());
+  }, [refrescarCuenta]);
+
+  const alternarAlerta = useCallback((key: keyof SecurityAlerts) => {
+    saveAlerts({ ...alertas, [key]: !alertas[key] });
+  }, [alertas, saveAlerts]);
+
   return {
     ahora, tocar,
     sesion, setSesion, expirado, setExpirado,
-    usuario, usuarioPendiente, setPendingUser,
+    usuario, usuarioPendiente,
     disponible, retenido, lineaCredito, deudaTarjeta, pagoMinimo, fechaCorte, cargandoCuenta, refrescarCuenta,
-    transacciones,
+    transacciones, destinatarios, notificaciones, servicios,
     tarjetaBloqueada, solicitarBloqueoTarjeta,
+    modoPanico, abrirPanico, cerrarPanico,
     intentos, bloqueadoHasta, tiempoBloqueoRestante,
-    otp, propositoOtp, otpRestante, iniciarOtp, reenviarOtp, verificarOtp, setPropositoOtp,
-    iniciarRegistro, completarRegistro, verificarCorreoRegistro, otpCorreoVerificado, setOtpCorreoVerificado,
+    otp, propositoOtp, otpRestante, contextoOtp, iniciarOtp, reenviarOtp, verificarOtp, setPropositoOtp,
+    iniciarRegistro, completarRegistro, verificarCorreoRegistro, otpCorreoVerificado,
     iniciarSesion, iniciarSesionConRostro, cerrarSesion, restaurarSesion,
+    solicitarOtpTransferencia, ejecutarTransferencia, agregarDestinatario,
     iniciarRecuperacion,
     solicitarOtpPerfil, confirmarCambioCorreo, confirmarCambioTelefono, cambiarContrasena,
+    retiro, retiroRestante, retiroExpirado, generarRetiro, cancelarRetiro, renovarRetiro,
     dniEscaneado, setDniEscaneado,
     fotoFrenteDni, setFotoFrenteDni,
     numeroFrenteDni, setNumeroFrenteDni,
     selfiePendiente, setSelfiePendiente,
-    revelarCvv,
+    pagarRecibo, pagarQr, pagarTarjeta, revelarCvv, afiliarServicio, suspenderRecibo, reanudarRecibo,
+    marcarTodasNotifLeidas, marcarNotifLeida, limpiarNotificaciones,
+    limiteEnLinea, setLimiteEnLinea, limiteCajero, setLimiteCajero, geoPeru, setGeoPeru, geoInternacional, setGeoInternacional,
+    alertas, alternarAlerta,
+    sesiones, cargarSeguridad, guardarLimites, revocarSesion, revocarOtrasSesiones,
   };
 }
 

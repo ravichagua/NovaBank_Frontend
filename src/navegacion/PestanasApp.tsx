@@ -6,6 +6,7 @@ import { fuentes } from '../tema/estilos';
 import Icono from '../componentes/Icono';
 import PantallaInicio from '../pantallas/app/PantallaInicio';
 import PantallaTarjeta from '../pantallas/app/PantallaTarjeta';
+import PantallaTransferencia from '../pantallas/app/PantallaTransferencia';
 import PantallaPerfil from '../pantallas/app/PantallaPerfil';
 import { usarIdioma } from '../i18n/ContextoIdioma';
 
@@ -13,6 +14,7 @@ const Tab = createBottomTabNavigator<ListaParametrosPestanas>();
 
 const PESTANAS: { name: keyof ListaParametrosPestanas; labelKey: string; icon: string }[] = [
   { name: 'Home', labelKey: 'tabs.home', icon: 'home' },
+  { name: 'Transfer', labelKey: 'tabs.transfer', icon: 'swap_horiz' },
   { name: 'Card', labelKey: 'card.title', icon: 'credit_card' },
   { name: 'Profile', labelKey: 'tabs.profile', icon: 'person' },
 ];
@@ -45,6 +47,8 @@ export default function PestanasApp() {
           component={
             pestana.name === 'Home'
               ? PantallaInicio
+              : pestana.name === 'Transfer'
+              ? PantallaTransferencia
               : pestana.name === 'Card'
               ? PantallaTarjeta
               : PantallaPerfil
