@@ -83,6 +83,19 @@ export default function PantallaInicio() {
           </View>
           <Icono name="chevron_right" size={19} color={tema.suave} />
         </Pressable>
+        <Pressable
+          onPress={() => nav.navigate('Services')}
+          style={{ marginTop: 10, borderRadius: 18, backgroundColor: tema.superficie, borderWidth: 1, borderColor: tema.linea, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12 }}
+        >
+          <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: tema.matiz, alignItems: 'center', justifyContent: 'center' }}>
+            <Icono name="receipt_long" size={21} color={tema.dorado} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: fuentes.bodyBold, fontSize: 13.5, color: tema.tinta }}>{t('home.quickServices')}</Text>
+            <Text style={{ marginTop: 2, fontFamily: fuentes.body, fontSize: 11.5, color: tema.suave }}>{t('services.yourBills')}</Text>
+          </View>
+          <Icono name="chevron_right" size={19} color={tema.suave} />
+        </Pressable>
 
         {/* Acceso directo a tarjeta */}
         <Pressable
