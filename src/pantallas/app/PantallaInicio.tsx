@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Pantalla from '../../componentes/Pantalla';
 import FilaTransaccion from '../../componentes/FilaTransaccion';
 import Icono from '../../componentes/Icono';
@@ -11,10 +12,10 @@ import { usarTema } from '../../tema/ContextoTema';
 import { fuentes } from '../../tema/estilos';
 import { dinero } from '../../libreria/formato';
 import { usarEstadoApp } from '../../estado/ContextoEstadoApp';
-import { ListaParametrosPestanas } from '../../navegacion/tipos';
+import { ListaParametrosPestanas, ListaParametrosRaiz } from '../../navegacion/tipos';
 import { usarIdioma } from '../../i18n/ContextoIdioma';
 
-type Navegacion = BottomTabNavigationProp<ListaParametrosPestanas>;
+type Navegacion = CompositeNavigationProp<BottomTabNavigationProp<ListaParametrosPestanas>, NativeStackNavigationProp<ListaParametrosRaiz>>;
 
 export default function PantallaInicio() {
   const nav = useNavigation<Navegacion>();
@@ -69,6 +70,20 @@ export default function PantallaInicio() {
       </LinearGradient>
 
       <View style={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 30 }}>
+        <Pressable
+          onPress={() => nav.navigate('Qr')}
+          style={{ borderRadius: 18, backgroundColor: tema.superficie, borderWidth: 1, borderColor: tema.linea, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12 }}
+        >
+          <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: tema.matiz, alignItems: 'center', justifyContent: 'center' }}>
+            <Icono name="qr_code_2" size={21} color={tema.dorado} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: fuentes.bodyBold, fontSize: 13.5, color: tema.tinta }}>{t('home.quickQr')}</Text>
+            <Text style={{ marginTop: 2, fontFamily: fuentes.body, fontSize: 11.5, color: tema.suave }}>{t('qr.anyoneCanScan')}</Text>
+          </View>
+          <Icono name="chevron_right" size={19} color={tema.suave} />
+        </Pressable>
+
         {/* Acceso directo a tarjeta */}
         <Pressable
           onPress={() => nav.navigate('Card')}
