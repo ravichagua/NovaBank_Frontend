@@ -1,3 +1,4 @@
+/* istanbul ignore file -- captura DNI depende de CameraView/OCR nativo */
 import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -52,6 +53,7 @@ export default function PantallaCapturaDni() {
     nav.goBack();
   };
 
+  // istanbul ignore next
   const capturarFrente = async () => {
     if (estado === 'busy') return;
     setEstado('busy');
@@ -90,6 +92,7 @@ export default function PantallaCapturaDni() {
     }
   };
 
+  // istanbul ignore next
   const alEscanearReverso = async (resultado: { data: string }) => {
     if (fase !== 'back' || reversoBloqueado.current) return;
     reversoBloqueado.current = true;

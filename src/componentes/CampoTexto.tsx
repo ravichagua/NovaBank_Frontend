@@ -49,6 +49,7 @@ export default function CampoTexto({ label, icon, status = 'default', iconoAccio
       >
         {icon ? <Icono name={icon} size={19} color={tema.suave} /> : null}
         <TextInput
+          accessibilityLabel={label ?? rest.accessibilityLabel}
           placeholderTextColor={tema.suave}
           onFocus={() => setEnfocado(true)}
           onBlur={() => setEnfocado(false)}

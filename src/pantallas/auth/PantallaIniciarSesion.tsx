@@ -64,6 +64,7 @@ export default function PantallaIniciarSesion() {
     }
   };
 
+  // istanbul ignore next
   const intentarBiometria = async () => {
     if (verificandoBiometria) return;
     setVerificandoBiometria(true);

@@ -147,6 +147,9 @@ export function Interruptor({ value, onChange }: { value: boolean; onChange: (v:
   const trasladoX = animacion.interpolate({ inputRange: [0, 1], outputRange: [0, 24] });
   return (
     <Pressable
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value }}
+      accessibilityLabel="interruptor"
       onPress={() => onChange(!value)}
       style={{
         width: 56,
