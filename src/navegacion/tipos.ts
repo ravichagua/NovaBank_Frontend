@@ -22,6 +22,7 @@ export type ListaParametrosPestanas = {
 
 export type ListaParametrosRaiz = {
   Main: undefined;
+  Transactions: undefined;
   Qr: undefined;
   Withdraw: undefined;
   Card: undefined;

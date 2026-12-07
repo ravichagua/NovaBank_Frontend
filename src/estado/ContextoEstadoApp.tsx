@@ -34,11 +34,11 @@ function formatearMiembroDesde(iso: string) {
   return `${MESES_ES[fecha.getMonth()]} ${fecha.getFullYear()}`;
 }
 
-function aTransaccionLocal(t: ApiTransaction): Tx {
+export function aTransaccionLocal(t: ApiTransaction): Tx {
   const creada = new Date(t.createdAt);
   const ahora = new Date();
-  const inicioDelDia = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const diasAtras = Math.round((inicioDelDia(ahora) - inicioDelDia(creada)) / 86_400_000);
+  const diaLima = (d: Date) => Math.floor((d.getTime() - 5 * 3_600_000) / 86_400_000);
+  const diasAtras = diaLima(ahora) - diaLima(creada);
   return {
     id: t.id,
     name: t.name,
@@ -50,7 +50,7 @@ function aTransaccionLocal(t: ApiTransaction): Tx {
     iconFg: t.iconFg,
     category: t.category as Tx['category'],
     daysAgo: Math.max(0, diasAtras),
-    time: creada.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
+    time: creada.toLocaleTimeString('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit' }),
   };
 }
 
@@ -231,6 +231,7 @@ export function usarEstadoAppInterno() {
   const [otpCorreoVerificado, setOtpCorreoVerificado] = useState<string | null>(null);
 
   const lastActivity = useRef(Date.now());
+  const revisionCuenta = useRef(0);
   const tocar = useCallback(() => {
     lastActivity.current = Date.now();
     if (expirado) setExpirado(false);
@@ -279,31 +280,49 @@ export function usarEstadoAppInterno() {
   // y se expone para que cualquier pantalla que cambie la cuenta pueda
   // pedir una copia fresca.
   const refrescarCuenta = useCallback(async () => {
+    const revision = ++revisionCuenta.current;
     setAccountLoading(true);
     try {
-      const [summary, txs, notifs, payeeList, billList] = await Promise.all([
+      const [summary, txs, notifs, payeeList, billList] = await Promise.allSettled([
         accountApi.get(),
         transactionsApi.list(50),
         notificationsApi.list(50),
         payeesApi.list(),
         billsApi.list(),
       ]);
-      applyAccountSummary(summary);
-      setTransactions(txs.map(aTransaccionLocal));
-      setNotifications(notifs.map(aNotificacionLocal));
-      setPayees(payeeList.map(aDestinatarioLocal));
-      setServices(billList.map(aReciboLocal));
-    } catch {
-      // Se deja lo último que se cargó tal cual — una falla pasajera aquí
-      // no debería dejar en blanco la pantalla de inicio que el usuario
-      // está viendo.
+      if (revision !== revisionCuenta.current) return;
+      if (summary.status === 'fulfilled') applyAccountSummary(summary.value);
+      if (txs.status === 'fulfilled') setTransactions(txs.value.map(aTransaccionLocal));
+      if (notifs.status === 'fulfilled') setNotifications(notifs.value.map(aNotificacionLocal));
+      if (payeeList.status === 'fulfilled') setPayees(payeeList.value.map(aDestinatarioLocal));
+      if (billList.status === 'fulfilled') setServices(billList.value.map(aReciboLocal));
     } finally {
-      setAccountLoading(false);
+      if (revision === revisionCuenta.current) setAccountLoading(false);
     }
   }, [applyAccountSummary]);
 
   useEffect(() => {
-    if (sesion === 'in') refrescarCuenta();
+    if (sesion === 'in') {
+      refrescarCuenta();
+    } else if (sesion === 'out') {
+      revisionCuenta.current += 1;
+      setAccountLoading(false);
+      setUser(usuarioPorDefecto);
+      setAvailable(0);
+      setHeld(0);
+      setCreditLine(0);
+      setCardDebt(0);
+      setMinPayment(0);
+      setCutDate('');
+      setCardBlocked(false);
+      setPanicMode(false);
+      setTransactions([]);
+      setPayees([]);
+      setNotifications([]);
+      setServices([]);
+      setSessions([]);
+      setWithdraw(null);
+    }
   }, [sesion, refrescarCuenta]);
 
   // Los datos de Centro de Seguridad (alertas/límites/sesiones) solo se
@@ -635,6 +654,17 @@ export function usarEstadoAppInterno() {
     }
   }, []);
 
+  const editarDestinatario = useCallback(async (id: string, input: Parameters<typeof payeesApi.update>[1]) => {
+    const contacto = aDestinatarioLocal(await payeesApi.update(id, input));
+    setPayees((actuales) => actuales.map((actual) => actual.id === id ? contacto : actual));
+    return contacto;
+  }, []);
+
+  const eliminarDestinatario = useCallback(async (id: string) => {
+    await payeesApi.remove(id);
+    setPayees((actuales) => actuales.filter((actual) => actual.id !== id));
+  }, []);
+
   const ejecutarTransferencia = useCallback(
     async (payeeId: string, amount: number, concept: string, otpCode: string) => {
       try {
@@ -871,7 +901,7 @@ export function usarEstadoAppInterno() {
     otp, propositoOtp, otpRestante, contextoOtp, iniciarOtp, reenviarOtp, verificarOtp, setPropositoOtp,
     iniciarRegistro, completarRegistro, verificarCorreoRegistro, otpCorreoVerificado,
     iniciarSesion, iniciarSesionConRostro, cerrarSesion, restaurarSesion,
-    solicitarOtpTransferencia, ejecutarTransferencia, agregarDestinatario,
+    solicitarOtpTransferencia, ejecutarTransferencia, agregarDestinatario, editarDestinatario, eliminarDestinatario,
     iniciarRecuperacion,
     solicitarOtpPerfil, confirmarCambioCorreo, confirmarCambioTelefono, cambiarContrasena,
     retiro, retiroRestante, retiroExpirado, generarRetiro, cancelarRetiro, renovarRetiro,

@@ -5,6 +5,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Pantalla from '../../componentes/Pantalla';
 import { BotonVolver } from '../../componentes/Primitivas';
 import Icono from '../../componentes/Icono';
+import { BotonFantasma } from '../../componentes/Botones';
 import { usarTema } from '../../tema/ContextoTema';
 import { fuentes } from '../../tema/estilos';
 import { usarEstadoApp } from '../../estado/ContextoEstadoApp';
@@ -24,6 +25,10 @@ const ETIQUETA_CATEGORIA: Record<Biller['category'], string> = {
   municipalidad: 'Municipalidades',
 };
 
+function normalizar(texto: string) {
+  return texto.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es');
+}
+
 export default function PantallaCatalogoServicios() {
   const nav = useNavigation<NativeStackNavigationProp<ListaParametrosRaiz>>();
   const { tema } = usarTema();
@@ -31,17 +36,26 @@ export default function PantallaCatalogoServicios() {
   const { servicios } = usarEstadoApp();
   const [catalogo, setCatalogo] = useState<Biller[] | null>(null);
   const [consulta, setConsulta] = useState('');
+  const [error, setError] = useState(false);
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    billsApi.catalog().then(setCatalogo).catch(() => setCatalogo([]));
-  }, []);
+    let activo = true;
+    setError(false);
+    billsApi.catalog().then((items) => {
+      if (activo) setCatalogo(items);
+    }).catch(() => {
+      if (activo) setError(true);
+    });
+    return () => { activo = false; };
+  }, [revision]);
 
   const clavesAfiliadas = useMemo(() => new Set(servicios.map((s) => s.billerKey)), [servicios]);
 
   const filtrados = useMemo(() => {
-    const q = consulta.trim().toLowerCase();
+    const q = normalizar(consulta.trim());
     const lista = catalogo ?? [];
-    return q ? lista.filter((proveedor) => proveedor.name.toLowerCase().includes(q)) : lista;
+    return q ? lista.filter((proveedor) => normalizar(proveedor.name).includes(q)) : lista;
   }, [catalogo, consulta]);
 
   const agrupados = useMemo(() => {
@@ -72,7 +86,12 @@ export default function PantallaCatalogoServicios() {
         />
       </View>
 
-      {catalogo === null ? (
+      {error ? (
+        <View style={{ marginTop: 16, gap: 10 }}>
+          <Text accessibilityRole="alert" style={{ color: tema.rojo }}>{t('flow.error')}</Text>
+          <BotonFantasma label={t('flow.retry')} onPress={() => setRevision((actual) => actual + 1)} />
+        </View>
+      ) : catalogo === null ? (
         <Text style={{ marginTop: 20, fontFamily: fuentes.body, fontSize: 12.5, color: tema.suave, textAlign: 'center' }}>{t('serviceCatalog.loading')}</Text>
       ) : filtrados.length === 0 ? (
         <Text style={{ marginTop: 20, fontFamily: fuentes.body, fontSize: 12.5, color: tema.suave, textAlign: 'center' }}>{t('serviceCatalog.noResults')}</Text>

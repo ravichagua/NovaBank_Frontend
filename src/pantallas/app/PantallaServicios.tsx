@@ -180,7 +180,8 @@ export default function PantallaServicios() {
 
   return (
     <Pantalla bg={tema.fondo}>
-      <TituloPantalla eyebrow={t('services.eyebrow')} title={t('services.title')} />
+      <BotonVolver />
+      <TituloPantalla title={t('services.title')} />
       <Pressable
         onPress={() => nav.navigate('ServiceCatalog')}
         style={{ marginTop: 14, height: 48, borderRadius: 15, backgroundColor: tema.superficie, borderWidth: 1, borderColor: tema.linea, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 15 }}

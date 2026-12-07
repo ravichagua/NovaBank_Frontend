@@ -115,6 +115,9 @@ export default function PantallaInicio() {
         {/* Movimientos recientes */}
         <View style={{ marginTop: 26, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <Text style={{ fontFamily: fuentes.headingBold, fontSize: 15.5, color: tema.tinta }}>{t('home.recentMovements')}</Text>
+          <Pressable accessibilityRole="button" onPress={() => nav.navigate('Transactions')} hitSlop={8}>
+            <Text style={{ fontFamily: fuentes.bodyBold, fontSize: 12.5, color: tema.dorado }}>{t('home.history')}</Text>
+          </Pressable>
         </View>
         <View style={{ marginTop: 8, borderRadius: 20, backgroundColor: tema.superficie, borderWidth: 1, borderColor: tema.linea, overflow: 'hidden' }}>
           {recientes.length === 0 ? (

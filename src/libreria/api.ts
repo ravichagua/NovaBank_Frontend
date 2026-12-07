@@ -206,7 +206,26 @@ export type ApiTransaction = {
   createdAt: string;
 };
 
+export const periodosTransaccion = ['7d', '30d', '90d', 'all'] as const;
+export type PeriodoTransaccion = typeof periodosTransaccion[number];
+
+export type ResumenGastos = {
+  total: number;
+  count: number;
+  items: Array<{ category: string; amount: number; count: number }>;
+};
+
 export const transactionsApi = {
+  async page(period: PeriodoTransaccion, cursor?: string): Promise<{ items: ApiTransaction[]; nextCursor: string | null }> {
+    const query = new URLSearchParams({ period, limit: '50' });
+    if (cursor) query.set('cursor', cursor);
+    return authedRequest(`/api/transactions?${query.toString()}`);
+  },
+
+  async spending(period: PeriodoTransaccion): Promise<ResumenGastos> {
+    return authedRequest(`/api/transactions/spending?period=${period}`);
+  },
+
   async list(limit = 50): Promise<ApiTransaction[]> {
     const data: { items: ApiTransaction[] } = await authedRequest(`/api/transactions?limit=${limit}`);
     return data.items;
@@ -252,13 +271,23 @@ export type ApiPayee = {
   inactive: boolean;
 };
 
+export type Contacto = { name: string; bank: string; accountNumber: string };
+
 export const payeesApi = {
+  async update(id: string, input: Contacto): Promise<ApiPayee> {
+    return authedRequest(`/api/payees/${id}`, { method: 'PUT', body: JSON.stringify(input) });
+  },
+
+  async remove(id: string): Promise<void> {
+    await authedRequest(`/api/payees/${id}`, { method: 'DELETE' });
+  },
+
   async list(): Promise<ApiPayee[]> {
     const data: { items: ApiPayee[] } = await authedRequest('/api/payees');
     return data.items;
   },
 
-  async create(input: { name: string; bank: string; accountNumber: string }): Promise<ApiPayee> {
+  async create(input: Contacto): Promise<ApiPayee> {
     return authedRequest('/api/payees', { method: 'POST', body: JSON.stringify(input) });
   },
 };
@@ -350,8 +379,8 @@ export const securityApi = {
 };
 
 export const statementsApi = {
-  async send(month: number, year: number) {
-    await authedRequest('/api/statements/send', { method: 'POST', body: JSON.stringify({ month, year }) });
+  async send(month: number, year: number, password: string) {
+    await authedRequest('/api/statements/send', { method: 'POST', body: JSON.stringify({ month, year, password }) });
   },
 };
 

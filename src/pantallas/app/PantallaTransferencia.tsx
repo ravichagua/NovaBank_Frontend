@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Pressable, Share, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, Share, Text, TextInput, View } from 'react-native';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -15,6 +15,7 @@ import { dinero, mmss } from '../../libreria/formato';
 import { usarEstadoApp, ComprobanteTransferencia } from '../../estado/ContextoEstadoApp';
 import { ListaParametrosRaiz, ListaParametrosPestanas } from '../../navegacion/tipos';
 import { usarIdioma } from '../../i18n/ContextoIdioma';
+import type { Payee } from '../../estado/tipos';
 
 type Navegacion = CompositeNavigationProp<NativeStackNavigationProp<ListaParametrosRaiz>, BottomTabNavigationProp<ListaParametrosPestanas>>;
 type Paso = 'form' | 'otp' | 'done' | 'error';
@@ -23,13 +24,16 @@ export default function PantallaTransferencia() {
   const nav = useNavigation<Navegacion>();
   const { tema } = usarTema();
   const { t } = usarIdioma();
-  const { destinatarios, disponible, solicitarOtpTransferencia, ejecutarTransferencia, agregarDestinatario, otpRestante } = usarEstadoApp();
+  const { destinatarios, disponible, solicitarOtpTransferencia, ejecutarTransferencia, agregarDestinatario, editarDestinatario, eliminarDestinatario, otpRestante } = usarEstadoApp();
 
   const [paso, setPaso] = useState<Paso>('form');
   const [agregandoDestinatario, setAgregandoDestinatario] = useState(false);
   const [guardandoDestinatario, setGuardandoDestinatario] = useState(false);
   const [nuevoNombre, setNuevoNombre] = useState('');
   const [nuevoCci, setNuevoCci] = useState('');
+  const [nuevoBanco, setNuevoBanco] = useState('');
+  const [editandoDestinatario, setEditandoDestinatario] = useState<string | null>(null);
+  const [errorDestinatario, setErrorDestinatario] = useState(false);
 
   const [idDestinatario, setIdDestinatario] = useState<string | null>(null);
   const [monto, setMonto] = useState('');
@@ -47,6 +51,60 @@ export default function PantallaTransferencia() {
   const insuficiente = montoNum > disponible;
   const puedeContinuar = !!idDestinatario && montoNum > 0 && !insuficiente && concepto.trim().length > 0;
 
+  const abrirContacto = (contacto?: Payee) => {
+    setEditandoDestinatario(contacto?.id ?? null);
+    setNuevoNombre(contacto?.name ?? '');
+    setNuevoBanco(contacto?.bank ?? '');
+    setNuevoCci(contacto?.account ?? '');
+    setErrorDestinatario(false);
+    setAgregandoDestinatario(true);
+  };
+
+  const guardarContacto = async () => {
+    if (guardandoDestinatario) return;
+    setGuardandoDestinatario(true);
+    setErrorDestinatario(false);
+    const entrada = { name: nuevoNombre.trim(), bank: nuevoBanco.trim(), accountNumber: nuevoCci.trim() };
+    try {
+      const contacto = editandoDestinatario
+        ? await editarDestinatario(editandoDestinatario, entrada)
+        : await agregarDestinatario(entrada);
+      if (!contacto) {
+        setErrorDestinatario(true);
+        return;
+      }
+      setIdDestinatario(contacto.id);
+      setAgregandoDestinatario(false);
+    } catch {
+      setErrorDestinatario(true);
+    } finally {
+      setGuardandoDestinatario(false);
+    }
+  };
+
+  const confirmarEliminar = (contacto: Payee) => {
+    Alert.alert(t('contacts.remove'), t('contacts.removeConfirm', { name: contacto.name }), [
+      { text: t('contacts.cancel'), style: 'cancel' },
+      {
+        text: t('contacts.remove'),
+        style: 'destructive',
+        onPress: async () => {
+          setGuardandoDestinatario(true);
+          setErrorDestinatario(false);
+          try {
+            await eliminarDestinatario(contacto.id);
+            setIdDestinatario(null);
+            setAgregandoDestinatario(false);
+          } catch {
+            setErrorDestinatario(true);
+          } finally {
+            setGuardandoDestinatario(false);
+          }
+        },
+      },
+    ]);
+  };
+
   const reiniciar = () => {
     setPaso('form');
     setIdDestinatario(null);
@@ -63,7 +121,7 @@ export default function PantallaTransferencia() {
         `NovaBank · ${t('transfer.completedBadge')}`,
         dinero(r.amount),
         `${t('transfer.recipientLabel')}: ${r.payee.name}`,
-        `${t('transfer.bankLabel')}: ${r.payee.bank} ${r.payee.account}`,
+        `${t('transfer.bankLabel')}: ${r.payee.bank} •••• ${r.payee.account.slice(-4)}`,
         `${t('transfer.dateLabel')}: ${r.date}`,
         `${t('transfer.referenceLabel')}: ${r.reference}`,
       ].join('\n'),
@@ -119,7 +177,7 @@ export default function PantallaTransferencia() {
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontFamily: fuentes.bodyBold, fontSize: 13.5, color: tema.tinta }}>{p.name}</Text>
                     <Text style={{ marginTop: 2, fontFamily: fuentes.body, fontSize: 11.5, color: tema.suave }}>
-                      {p.bank} · {p.account}
+                      {p.bank} · •••• {p.account.slice(-4)}
                     </Text>
                   </View>
                   <Icono name={activo ? 'check_circle' : 'radio_button_unchecked'} size={20} color={activo ? tema.dorado : tema.suave} />
@@ -127,37 +185,29 @@ export default function PantallaTransferencia() {
               );
             })}
 
+            {destinatarioSeleccionado && !agregandoDestinatario ? (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <BotonFantasma label={t('contacts.edit')} disabled={guardandoDestinatario} onPress={() => abrirContacto(destinatarioSeleccionado)} style={{ flex: 1 }} />
+                <BotonFantasma label={t('contacts.remove')} disabled={guardandoDestinatario} onPress={() => confirmarEliminar(destinatarioSeleccionado)} style={{ flex: 1 }} />
+              </View>
+            ) : null}
+            {errorDestinatario ? <Text accessibilityRole="alert" style={{ color: tema.rojo }}>{t('flow.error')}</Text> : null}
             {agregandoDestinatario ? (
               <View style={{ borderRadius: 16, borderWidth: 1.5, borderColor: tema.linea, backgroundColor: tema.superficie, padding: 13, gap: 10 }}>
-                <CampoTexto placeholder={t('transfer.addAccountName')} value={nuevoNombre} onChangeText={setNuevoNombre} />
-                <CampoTexto placeholder={t('transfer.addAccountNumber')} value={nuevoCci} onChangeText={setNuevoCci} keyboardType="number-pad" />
+                <CampoTexto label={t('transfer.addAccountName')} value={nuevoNombre} onChangeText={setNuevoNombre} maxLength={80} />
+                <CampoTexto label={t('contacts.bank')} value={nuevoBanco} onChangeText={setNuevoBanco} maxLength={60} />
+                <CampoTexto label={t('transfer.addAccountNumber')} value={nuevoCci} onChangeText={setNuevoCci} maxLength={30} />
                 <BotonPrimario
-                  label={guardandoDestinatario ? t('transfer.savingAccount') : t('transfer.addAccount')}
-                  disabled={nuevoNombre.trim().length < 2 || nuevoCci.trim().length < 4 || guardandoDestinatario}
-                  onPress={async () => {
-                    setGuardandoDestinatario(true);
-                    try {
-                      const creado = await agregarDestinatario({
-                        name: nuevoNombre.trim(),
-                        bank: t('transfer.addedAccount'),
-                        accountNumber: '···' + nuevoCci.trim().slice(-4),
-                      });
-                      if (creado) {
-                        setIdDestinatario(creado.id);
-                        setAgregandoDestinatario(false);
-                        setNuevoNombre('');
-                        setNuevoCci('');
-                      }
-                    } finally {
-                      setGuardandoDestinatario(false);
-                    }
-                  }}
+                  label={t(guardandoDestinatario ? 'transfer.savingAccount' : 'contacts.save')}
+                  disabled={nuevoNombre.trim().length < 2 || nuevoBanco.trim().length < 2 || nuevoCci.trim().length < 4 || guardandoDestinatario}
+                  onPress={guardarContacto}
                   style={{ height: 46 }}
                 />
+                <BotonFantasma label={t('contacts.cancel')} disabled={guardandoDestinatario} onPress={() => setAgregandoDestinatario(false)} />
               </View>
             ) : (
               <Pressable
-                onPress={() => setAgregandoDestinatario(true)}
+                onPress={() => abrirContacto()}
                 style={{ borderRadius: 16, borderWidth: 1.5, borderColor: tema.linea, borderStyle: 'dashed', backgroundColor: tema.superficie, padding: 13, flexDirection: 'row', alignItems: 'center', gap: 12 }}
               >
                 <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: tema.fondo, alignItems: 'center', justifyContent: 'center' }}>
@@ -303,7 +353,7 @@ export default function PantallaTransferencia() {
             <Text style={{ marginTop: 14, fontFamily: fuentes.heading, fontSize: 30, letterSpacing: -1.1, color: tema.tinta }}>{dinero(comprobante.amount)}</Text>
             <View style={{ marginTop: 16, gap: 10 }}>
               <Fila label={t('transfer.recipientLabel')} value={comprobante.payee.name} />
-              <Fila label={t('transfer.bankLabel')} value={`${comprobante.payee.bank} ${comprobante.payee.account}`} />
+              <Fila label={t('transfer.bankLabel')} value={`${comprobante.payee.bank} •••• ${comprobante.payee.account.slice(-4)}`} />
               <Fila label={t('transfer.dateLabel')} value={comprobante.date} />
               <Fila label={t('transfer.referenceLabel')} value={comprobante.reference} />
             </View>
