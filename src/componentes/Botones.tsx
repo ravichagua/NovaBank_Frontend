@@ -22,6 +22,9 @@ const toque = () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch
 export function BotonPrimario({ label, onPress, icon, iconoDerecho, disabled, loading, style }: BtnProps) {
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled, busy: !!loading }}
       onPress={() => {
         if (disabled || loading) return;
         toque();
@@ -70,7 +73,14 @@ export function BotonDorado({ label, onPress, icon, disabled, loading, style }: 
     // de brillo todavía corriendo se leía como roto/con glitch en vez de
     // "no se puede tocar esto".
     return (
-      <Pressable disabled onLayout={(e) => setAncho(e.nativeEvent.layout.width)} style={[styles.base, { backgroundColor: '#9AA7B4' }, style]}>
+      <Pressable
+        disabled
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: true, busy: !!loading }}
+        onLayout={(e) => setAncho(e.nativeEvent.layout.width)}
+        style={[styles.base, { backgroundColor: '#9AA7B4' }, style]}
+      >
         {loading ? (
           <ActivityIndicator color="#fff" />
         ) : (
@@ -85,6 +95,9 @@ export function BotonDorado({ label, onPress, icon, disabled, loading, style }: 
 
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled, busy: !!loading }}
       onPress={() => {
         if (loading) return;
         toque();
@@ -120,6 +133,9 @@ export function BotonFantasma({ label, onPress, icon, disabled, style, colorText
   const colorTextoFinal = colorTexto ?? tema.tinta;
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
       onPress={() => {
         if (disabled) return;
         toque();

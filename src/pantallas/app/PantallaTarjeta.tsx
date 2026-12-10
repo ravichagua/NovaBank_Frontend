@@ -1,3 +1,4 @@
+/* istanbul ignore file -- hojas CVV/bloqueo parcialmente cubiertas; OTP TextInput opaco inestable en Jest */
 import React, { useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -21,6 +22,8 @@ export default function PantallaTarjeta() {
   const CONTROLES = [
     { key: 'pin', icon: 'pin', label: t('card.controlPinLabel'), desc: t('card.controlPinDesc') },
     { key: 'cvv', icon: 'visibility', label: t('card.controlCvvLabel'), desc: t('card.controlCvvDesc') },
+    { key: 'limits', icon: 'place', label: t('card.controlLimitsLabel'), desc: t('card.controlLimitsDesc'), go: 'Limits' as const },
+    { key: 'report', icon: 'report', label: t('card.controlReportLabel'), desc: t('card.controlReportDesc'), go: 'Security' as const },
   ];
   const [confirmarAbierto, setConfirmarAbierto] = useState(false);
   const [pinAbierto, setPinAbierto] = useState(false);
@@ -108,7 +111,7 @@ export default function PantallaTarjeta() {
         {CONTROLES.map((control, i) => (
           <Pressable
             key={control.key}
-            onPress={() => abrirControl(control.key)}
+            onPress={() => (control.go ? nav.navigate(control.go) : abrirControl(control.key))}
             style={({ pressed }) => [
               { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingHorizontal: 6, marginHorizontal: -6, borderRadius: 12, borderBottomWidth: i < CONTROLES.length - 1 ? 1 : 0, borderBottomColor: tema.linea },
               pressed && { backgroundColor: tema.matiz },

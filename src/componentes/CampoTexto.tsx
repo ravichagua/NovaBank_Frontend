@@ -49,6 +49,7 @@ export default function CampoTexto({ label, icon, status = 'default', iconoAccio
       >
         {icon ? <Icono name={icon} size={19} color={tema.suave} /> : null}
         <TextInput
+          accessibilityLabel={label ?? pista ?? rest.placeholder}
           placeholderTextColor={tema.suave}
           onFocus={() => setEnfocado(true)}
           onBlur={() => setEnfocado(false)}
@@ -57,7 +58,12 @@ export default function CampoTexto({ label, icon, status = 'default', iconoAccio
         />
         {status === 'success' ? <Icono name="check_circle" size={19} color="#21A26B" /> : null}
         {iconoAccion ? (
-          <Pressable onPress={alPresionarIconoAccion} hitSlop={10}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={iconoAccion === 'visibility' ? 'Mostrar contenido' : 'Ocultar contenido'}
+            onPress={alPresionarIconoAccion}
+            hitSlop={10}
+          >
             <Icono name={iconoAccion} size={19} color={tema.suave} />
           </Pressable>
         ) : null}

@@ -25,6 +25,7 @@ Configura `JAVA_HOME` con el JDK 21 y `ANDROID_HOME` con la ruta de tu SDK. El e
 
 ```bash
 npx tsc --noEmit
+npm run test:all
 npx expo export --platform android
 ./android/gradlew --project-dir android --version
 ./android/gradlew --project-dir android :app:assembleDebug

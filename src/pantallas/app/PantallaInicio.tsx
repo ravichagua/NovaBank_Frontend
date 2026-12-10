@@ -21,11 +21,17 @@ export default function PantallaInicio() {
   const nav = useNavigation<Navegacion>();
   const { tema, oscuro, alternar } = usarTema();
   const { t } = usarIdioma();
-  const { usuario, disponible, retenido, lineaCredito, pagoMinimo, fechaCorte, tarjetaBloqueada, transacciones } = usarEstadoApp();
+  const { usuario, disponible, retenido, lineaCredito, pagoMinimo, fechaCorte, tarjetaBloqueada, transacciones, notificaciones } = usarEstadoApp();
 
   const [ocultar, setOcultar] = useState(false);
 
   const recientes = transacciones.slice(0, 4);
+  const notificacionesNoLeidas = notificaciones.filter((notificacion) => notificacion.unread).length;
+  const accesos = [
+    { name: 'Withdraw' as const, label: t('home.quickWithdraw'), icon: 'local_atm' },
+    { name: 'PayCard' as const, label: t('home.quickPayCard'), icon: 'credit_score' },
+    { name: 'Concierge' as const, label: t('home.quickConcierge'), icon: 'support_agent' },
+  ];
   const enmascarar = (v: string) => v.replace(/[0-9]/g, '•');
 
   return (
@@ -42,6 +48,17 @@ export default function PantallaInicio() {
           <SelectorIdioma oscuro compacto />
           <Pressable onPress={alternar} style={estilosH.iconBtn}>
             <Icono name={oscuro ? 'light_mode' : 'dark_mode'} size={19} color="#E7CE92" />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('tabs.notifications')}
+            onPress={() => nav.navigate('Notifications')}
+            style={estilosH.iconBtn}
+          >
+            <Icono name="notifications" size={19} color="#fff" />
+            {notificacionesNoLeidas > 0 ? (
+              <View style={{ position: 'absolute', top: 8, right: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: '#D94B3D' }} />
+            ) : null}
           </Pressable>
         </View>
 
@@ -96,6 +113,18 @@ export default function PantallaInicio() {
           </View>
           <Icono name="chevron_right" size={19} color={tema.suave} />
         </Pressable>
+        <View style={{ marginTop: 10, flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          {accesos.map((acceso) => (
+            <Pressable
+              key={acceso.name}
+              onPress={() => nav.navigate(acceso.name)}
+              style={{ width: '48%', minHeight: 76, borderRadius: 16, backgroundColor: tema.superficie, borderWidth: 1, borderColor: tema.linea, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+            >
+              <Icono name={acceso.icon} size={20} color={tema.dorado} />
+              <Text style={{ flex: 1, fontFamily: fuentes.bodyBold, fontSize: 12, color: tema.tinta }}>{acceso.label}</Text>
+            </Pressable>
+          ))}
+        </View>
 
         {/* Acceso directo a tarjeta */}
         <Pressable

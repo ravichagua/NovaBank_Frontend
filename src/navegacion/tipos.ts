@@ -16,7 +16,6 @@ export type ListaParametrosPestanas = {
   Transactions: undefined;
   Transfer: undefined;
   Notifications: undefined;
-  Card: undefined;
   Profile: undefined;
 };
 
