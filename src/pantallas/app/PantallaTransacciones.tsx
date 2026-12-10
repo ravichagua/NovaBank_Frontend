@@ -1,21 +1,21 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Share, Text, View } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Pantalla from '../../componentes/Pantalla';
-import { Pastilla, Fila } from '../../componentes/Primitivas';
+import { BotonVolver, Pastilla, Fila } from '../../componentes/Primitivas';
 import FilaTransaccion from '../../componentes/FilaTransaccion';
 import HojaInferior from '../../componentes/HojaInferior';
 import { BotonFantasma, BotonPrimario } from '../../componentes/Botones';
 import Icono from '../../componentes/Icono';
-import SelectorIdioma from '../../componentes/SelectorIdioma';
 import { usarTema } from '../../tema/ContextoTema';
 import { fuentes } from '../../tema/estilos';
 import { dinero } from '../../libreria/formato';
-import { usarEstadoApp } from '../../estado/ContextoEstadoApp';
+import { aTransaccionLocal } from '../../estado/ContextoEstadoApp';
+import { periodosTransaccion, transactionsApi, type PeriodoTransaccion } from '../../libreria/api';
+import type { ListaParametrosRaiz } from '../../navegacion/tipos';
 import { Tx } from '../../estado/tipos';
 import { usarIdioma } from '../../i18n/ContextoIdioma';
-
-const CLAVES_FILTRO = ['7d', '30d', '90d', 'all'] as const;
-const LIMITES: Record<string, number> = { '7d': 7, '30d': 30, '90d': 90, all: 100000 };
 
 function etiquetaGrupo(diasAtras: number, t: (key: string) => string) {
   if (diasAtras === 0) return t('transactions.groupToday');
@@ -28,19 +28,52 @@ function etiquetaGrupo(diasAtras: number, t: (key: string) => string) {
 export default function PantallaTransacciones() {
   const { tema } = usarTema();
   const { t } = usarIdioma();
-  const { transacciones, refrescarCuenta } = usarEstadoApp();
-  const [filtro, setFiltro] = useState<(typeof CLAVES_FILTRO)[number]>('30d');
+  const nav = useNavigation<NativeStackNavigationProp<ListaParametrosRaiz>>();
+  const [filtro, setFiltro] = useState<PeriodoTransaccion>('30d');
+  const [pagina, setPagina] = useState<{ filtro: PeriodoTransaccion; items: Tx[]; cursor: string | null } | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [error, setError] = useState(false);
   const [refrescando, setRefrescando] = useState(false);
   const [seleccionada, setSeleccionada] = useState<Tx | null>(null);
 
-  const etiquetaFiltro: Record<(typeof CLAVES_FILTRO)[number], string> = {
+  const etiquetaFiltro: Record<PeriodoTransaccion, string> = {
     '7d': t('transactions.filter7'),
     '30d': t('transactions.filter30'),
     '90d': t('transactions.filter90'),
     all: t('transactions.filterAll'),
   };
 
-  const filtradas = useMemo(() => transacciones.filter((tx) => tx.daysAgo <= LIMITES[filtro]), [transacciones, filtro]);
+  const filtradas = useMemo(() => pagina?.filtro === filtro ? pagina.items : [], [filtro, pagina]);
+
+  useFocusEffect(useCallback(() => {
+    let activo = true;
+    setRefrescando(true);
+    setError(false);
+    transactionsApi.page(filtro).then(({ items, nextCursor }) => {
+      if (activo) setPagina({ filtro, items: items.map(aTransaccionLocal), cursor: nextCursor });
+    }).catch(() => {
+      if (activo) setError(true);
+    }).finally(() => {
+      if (activo) setRefrescando(false);
+    });
+    return () => { activo = false; };
+  }, [filtro, revision]));
+
+  async function cargarMas() {
+    if (!pagina?.cursor || pagina.filtro !== filtro || refrescando) return;
+    setRefrescando(true);
+    setError(false);
+    try {
+      const { items, nextCursor } = await transactionsApi.page(filtro, pagina.cursor);
+      setPagina((actual) => actual === pagina
+        ? { filtro, items: [...actual.items, ...items.map(aTransaccionLocal)], cursor: nextCursor }
+        : actual);
+    } catch {
+      setError(true);
+    } finally {
+      setRefrescando(false);
+    }
+  }
 
   const grupos = useMemo(() => {
     const mapa = new Map<string, Tx[]>();
@@ -65,28 +98,18 @@ export default function PantallaTransacciones() {
     }).catch(() => {});
   };
 
-  const refrescar = async () => {
-    if (refrescando) return;
-    setRefrescando(true);
-    try {
-      await refrescarCuenta();
-    } finally {
-      setRefrescando(false);
-    }
-  };
-
   return (
     <Pantalla padded={false} bg={tema.fondo}>
       <View style={{ paddingHorizontal: 22, paddingTop: 10, flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
         <View style={{ flex: 1 }}>
+          <BotonVolver />
           <Text style={{ fontFamily: fuentes.heading, fontSize: 25, letterSpacing: -0.8, color: tema.tinta }}>{t('transactions.title')}</Text>
-          <Text style={{ marginTop: 5, fontFamily: fuentes.body, fontSize: 12.5, color: tema.medio }}>{t('transactions.countInPeriod', { count: filtradas.length })}</Text>
+          <Text style={{ marginTop: 5, fontFamily: fuentes.body, fontSize: 12.5, color: tema.medio }}>{t('transactions.loadedCount', { count: filtradas.length })}</Text>
         </View>
-        <SelectorIdioma />
       </View>
 
       <View style={{ marginTop: 16, paddingHorizontal: 22, flexDirection: 'row', gap: 8 }}>
-        {CLAVES_FILTRO.map((f) => (
+        {periodosTransaccion.map((f) => (
           <Pastilla key={f} label={etiquetaFiltro[f]} active={filtro === f} onPress={() => setFiltro(f)} />
         ))}
       </View>
@@ -118,10 +141,13 @@ export default function PantallaTransacciones() {
           ))
         )}
 
-        <BotonFantasma label={t('transactions.refresh')} icon="sync" onPress={refrescar} style={{ marginTop: 4 }} />
-        <Text style={{ marginTop: 10, textAlign: 'center', fontFamily: fuentes.body, fontSize: 11.5, color: tema.suave }}>
-          {t('transactions.showingCount', { shown: filtradas.length, total: transacciones.length })}
-        </Text>
+        {pagina?.filtro === filtro && pagina.cursor && !refrescando ? (
+          <BotonFantasma label={t('transactions.loadMore')} onPress={cargarMas} style={{ marginTop: 4 }} />
+        ) : null}
+        {error ? <Text accessibilityRole="alert" style={{ color: tema.rojo }}>{t('flow.error')}</Text> : null}
+        <BotonFantasma label={t('transactions.refresh')} icon="sync" onPress={() => setRevision((actual) => actual + 1)} disabled={refrescando} style={{ marginTop: 4 }} />
+        <BotonFantasma label={t('spend.periodTitle')} onPress={() => nav.navigate('Spend')} style={{ marginTop: 8 }} />
+
       </View>
 
       <HojaInferior visible={!!seleccionada} onClose={() => setSeleccionada(null)}>
