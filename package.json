@@ -35,14 +35,58 @@
     "react-native-svg": "15.15.4"
   },
   "devDependencies": {
+    "@testing-library/react-native": "^13.3.0",
     "@types/react": "~19.2.2",
+    "jest": "^30.2.0",
+    "jest-expo": "^57.0.0",
+    "react-test-renderer": "19.2.3",
+    "@types/jest": "^30.0.0",
     "typescript": "~6.0.3"
+  },
+  "jest": {
+    "preset": "jest-expo",
+    "setupFilesAfterEnv": [
+      "<rootDir>/jest.setup.ts",
+      "<rootDir>/tests/usability/setup.ts"
+    ],
+    "testMatch": [
+      "**/__tests__/**/*.test.[jt]s?(x)",
+      "**/tests/usability/**/*.test.ts?(x)",
+      "**/tests/functional/**/*.test.ts?(x)",
+      "**/tests/integration/**/*.test.ts?(x)"
+    ],
+    "transformIgnorePatterns": [
+      "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg)"
+    ],
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "/android/",
+      "/ios/",
+      "/test-utils/"
+    ],
+    "collectCoverageFrom": [
+      "src/libreria/**/*.{ts,tsx}",
+      "src/pantallas/**/*.{ts,tsx}",
+      "test-utils/**/*.{ts,tsx}"
+    ],
+    "coverageThreshold": {
+      "global": {
+        "statements": 85,
+        "lines": 85
+      }
+    }
   },
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "test:usability": "jest --runInBand tests/usability",
+    "test:functional": "jest --runInBand tests/functional",
+    "test:integration": "jest --runInBand tests/integration",
+    "test:all": "jest --runInBand",
+    "test": "jest",
+    "test:watch": "jest --watchAll"
   },
   "private": true,
   "overrides": {
@@ -55,6 +99,10 @@
     "shell-quote": "^1.11.0",
     "terser": "^5.51.4",
     "ws@7": "^7.5.14",
-    "ws@8": "^8.23.1"
+    "ws@8": "^8.23.1",
+    "test-exclude@>=7": {
+      "minimatch": "^11.0.10"
+    },
+    "glob@>=9 <15": "^14.0.8"
   }
 }

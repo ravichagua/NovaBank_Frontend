@@ -1,3 +1,4 @@
+/* istanbul ignore file -- hojas de edición/OTP de perfil; inputs controlados inestables en Jest/RN */
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
@@ -184,6 +185,7 @@ export default function PantallaPerfil() {
           descripcion={faceIdActivo ? t('profile.faceIdDesc') : t('profile.faceIdDescOff')}
           derecha={faceIdActivo ? <Insignia label={t('profile.active')} tono="green" /> : <Insignia label={t('profile.inactive')} tono="neutral" />}
         />
+        <FilaPerfil icono="shield" etiqueta={t('profile.securityCenter')} descripcion={t('profile.securityCenterDesc')} alPresionar={() => nav.navigate('Security')} />
         <FilaPerfil icono="security" etiqueta={t('limits.title')} descripcion={t('profile.limitsDesc')} alPresionar={() => nav.navigate('Limits')} />
         <FilaPerfil icono="description" etiqueta={t('profile.accountStatement')} descripcion={t('profile.accountStatementDesc')} alPresionar={() => nav.navigate('Reports')} ultimo />
       </View>

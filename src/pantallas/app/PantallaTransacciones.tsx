@@ -49,13 +49,17 @@ export default function PantallaTransacciones() {
     let activo = true;
     setRefrescando(true);
     setError(false);
-    transactionsApi.page(filtro).then(({ items, nextCursor }) => {
-      if (activo) setPagina({ filtro, items: items.map(aTransaccionLocal), cursor: nextCursor });
-    }).catch(() => {
-      if (activo) setError(true);
-    }).finally(() => {
-      if (activo) setRefrescando(false);
-    });
+    const cargar = async () => {
+      try {
+        const { items, nextCursor } = await transactionsApi.page(filtro);
+        if (activo) setPagina({ filtro, items: items.map(aTransaccionLocal), cursor: nextCursor });
+      } catch {
+        if (activo) setError(true);
+      } finally {
+        if (activo) setRefrescando(false);
+      }
+    };
+    void cargar();
     return () => { activo = false; };
   }, [filtro, revision]));
 
@@ -115,7 +119,7 @@ export default function PantallaTransacciones() {
       </View>
 
       <View style={{ marginTop: 16, paddingHorizontal: 22 }}>
-        {refrescando ? (
+        {refrescando && pagina?.filtro !== filtro ? (
           <View style={{ borderRadius: 20, backgroundColor: tema.superficie, borderWidth: 1, borderColor: tema.linea, padding: 4 }}>
             {Array.from({ length: 4 }).map((_, i) => (
               <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 13, padding: 14, borderBottomWidth: i < 3 ? 1 : 0, borderBottomColor: tema.linea }}>
@@ -145,7 +149,7 @@ export default function PantallaTransacciones() {
           <BotonFantasma label={t('transactions.loadMore')} onPress={cargarMas} style={{ marginTop: 4 }} />
         ) : null}
         {error ? <Text accessibilityRole="alert" style={{ color: tema.rojo }}>{t('flow.error')}</Text> : null}
-        <BotonFantasma label={t('transactions.refresh')} icon="sync" onPress={() => setRevision((actual) => actual + 1)} disabled={refrescando} style={{ marginTop: 4 }} />
+        <BotonFantasma label={t('transactions.refresh')} icon="sync" onPress={() => setRevision((actual) => actual + 1)} style={{ marginTop: 4 }} />
         <BotonFantasma label={t('spend.periodTitle')} onPress={() => nav.navigate('Spend')} style={{ marginTop: 8 }} />
 
       </View>
