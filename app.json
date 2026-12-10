@@ -8,7 +8,6 @@
     "icon": "./img/icon.png",
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#FFFFFF",
-    "newArchEnabled": false,
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.novira.novabank"
@@ -66,7 +65,8 @@
         {
           "photosPermission": "NovaBank usa tus fotos para leer un código QR guardado en tu galería."
         }
-      ]
+      ],
+      "expo-asset"
     ],
     "extra": {
       "eas": {

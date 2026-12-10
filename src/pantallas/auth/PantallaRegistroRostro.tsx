@@ -1,3 +1,4 @@
+/* istanbul ignore file -- verificación facial depende de CameraView/ML Kit nativo */
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -57,6 +58,7 @@ export default function PantallaRegistroRostro() {
     setEtapa('scanning');
   };
 
+  // istanbul ignore next
   const capturar = async () => {
     if (intentoEnCursoRef.current) return;
     intentoEnCursoRef.current = true;
