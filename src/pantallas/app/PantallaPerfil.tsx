@@ -182,8 +182,9 @@ export default function PantallaPerfil() {
           etiqueta={t('profile.faceId')}
           descripcion={faceIdActivo ? t('profile.faceIdDesc') : t('profile.faceIdDescOff')}
           derecha={faceIdActivo ? <Insignia label={t('profile.active')} tono="green" /> : <Insignia label={t('profile.inactive')} tono="neutral" />}
-          ultimo
         />
+        <FilaPerfil icono="shield" etiqueta={t('profile.securityCenter')} descripcion={t('profile.securityCenterDesc')} alPresionar={() => nav.navigate('Security')} />
+        <FilaPerfil icono="description" etiqueta={t('profile.accountStatement')} descripcion={t('profile.accountStatementDesc')} alPresionar={() => nav.navigate('Reports')} ultimo />
       </View>
 
       <BotonPeligroContorno label={t('profile.logout')} icon="logout" onPress={cerrarSesion} style={{ marginTop: 16 }} />
