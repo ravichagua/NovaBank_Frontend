@@ -223,7 +223,6 @@ export function usarEstadoAppInterno() {
   const [dniEscaneado, setDniEscaneado] = useState<DatosDni | null>(null);
   const [fotoFrenteDni, setFotoFrenteDni] = useState<string | null>(null);
   const [numeroFrenteDni, setNumeroFrenteDni] = useState<string | null>(null);
-  const [selfiePendiente, setSelfiePendiente] = useState<string | null>(null);
   // Se guarda el código apenas se verifica el correo en el formulario de
   // registro (mucho antes de terminar la captura de DNI/rostro), para
   // volver a enviarlo tal cual al completar el registro más adelante — el
@@ -499,7 +498,7 @@ export function usarEstadoAppInterno() {
     }
   }, []);
 
-  const completarRegistro = useCallback(async (): Promise<{ ok: true } | { ok: false; message: string }> => {
+  const completarRegistro = useCallback(async (selfie: string): Promise<{ ok: true } | { ok: false; message: string }> => {
     if (!usuarioPendiente) return { ok: false, message: 'No hay un registro en curso.' };
     if (!otpCorreoVerificado) return { ok: false, message: 'Primero verifica tu correo.' };
     try {
@@ -511,7 +510,7 @@ export function usarEstadoAppInterno() {
         dni: usuarioPendiente.dni,
         otpCode: otpCorreoVerificado,
         dniPhoto: fotoFrenteDni ?? undefined,
-        selfie: selfiePendiente ?? undefined,
+        selfie,
       });
       setUser(aplicarUsuarioApi(usuarioPendiente, apiUser));
       // aplicarUsuarioApi solo transfiere nombre/correo/dni/teléfono — el número
@@ -525,7 +524,6 @@ export function usarEstadoAppInterno() {
       setPendingUser(null);
       setFotoFrenteDni(null);
       setNumeroFrenteDni(null);
-      setSelfiePendiente(null);
       setOtpCorreoVerificado(null);
       setAttempts(0);
       setBlockedUntil(null);
@@ -533,7 +531,7 @@ export function usarEstadoAppInterno() {
     } catch (err) {
       return { ok: false, message: err instanceof ApiError ? err.message : 'No se pudo crear la cuenta. Intenta de nuevo.' };
     }
-  }, [usuarioPendiente, otpCorreoVerificado, fotoFrenteDni, selfiePendiente, refrescarCuenta]);
+  }, [usuarioPendiente, otpCorreoVerificado, fotoFrenteDni, refrescarCuenta]);
 
   const iniciarSesion = useCallback(async (identifier: string, password: string) => {
     if (bloqueadoHasta && tiempoBloqueoRestante > 0) return { ok: false as const, blocked: true };
@@ -908,7 +906,6 @@ export function usarEstadoAppInterno() {
     dniEscaneado, setDniEscaneado,
     fotoFrenteDni, setFotoFrenteDni,
     numeroFrenteDni, setNumeroFrenteDni,
-    selfiePendiente, setSelfiePendiente,
     pagarRecibo, pagarQr, pagarTarjeta, revelarCvv, afiliarServicio, suspenderRecibo, reanudarRecibo,
     marcarTodasNotifLeidas, marcarNotifLeida, limpiarNotificaciones,
     limiteEnLinea, setLimiteEnLinea, limiteCajero, setLimiteCajero, geoPeru, setGeoPeru, geoInternacional, setGeoInternacional,

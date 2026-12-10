@@ -161,7 +161,6 @@ export function crearEstadoAppMock(overrides: Record<string, unknown> = {}) {
     cambiarContrasena: fnOk(),
     setFotoFrenteDni: jest.fn(),
     setNumeroFrenteDni: jest.fn(),
-    setSelfiePendiente: jest.fn(),
     completarRegistro: fnOk(),
     usuarioPendiente: null,
     fotoFrenteDni: null,

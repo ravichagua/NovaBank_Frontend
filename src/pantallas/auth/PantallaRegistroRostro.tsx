@@ -23,13 +23,14 @@ const ANILLO = 178;
 export default function PantallaRegistroRostro() {
   const nav = useNavigation<NativeStackNavigationProp<ListaParametrosAuth>>();
   const { t } = usarIdioma();
-  const { usuarioPendiente, fotoFrenteDni, setSelfiePendiente, completarRegistro } = usarEstadoApp();
+  const { usuarioPendiente, fotoFrenteDni, completarRegistro } = usarEstadoApp();
   const [permiso, solicitarPermiso] = useCameraPermissions();
   const [etapa, setEtapa] = useState<Etapa>('idle');
   const [mensajeFalla, setMensajeFalla] = useState('');
   const camaraRef = useRef<CameraView>(null);
   const escaneoY = useRef(new Animated.Value(0)).current;
   const intentoEnCursoRef = useRef(false);
+  const selfieVerificada = useRef<string | null>(null);
 
 
   useEffect(() => {
@@ -72,7 +73,6 @@ export default function PantallaRegistroRostro() {
       }
 
       const pruebaVida = await ejecutarChequeoRostro(foto.uri);
-      console.log('[registerFace] liveness:', pruebaVida);
       if (!pruebaVida.ok) {
         setMensajeFalla(mensajeFalloRostro(pruebaVida.reason, t));
         setEtapa('fail');
@@ -95,7 +95,7 @@ export default function PantallaRegistroRostro() {
 
       // Se guarda la selfie ahora para poder enviarla junto con la llamada
       // final a register() y guardarla como foto de referencia de Face ID.
-      setSelfiePendiente(foto.base64);
+      selfieVerificada.current = foto.base64;
 
       // El rostro ya está verificado en este punto y el correo ya se había
       // verificado antes, en el propio formulario de registro — ya se puede
@@ -110,13 +110,15 @@ export default function PantallaRegistroRostro() {
   };
 
   const finalizarRegistro = async () => {
+    if (!selfieVerificada.current) return;
     setEtapa('completing');
-    const resultado = await completarRegistro();
+    const resultado = await completarRegistro(selfieVerificada.current);
     if (!resultado.ok) {
       setMensajeFalla(resultado.message);
       setEtapa('registerFailed');
       return;
     }
+    selfieVerificada.current = null;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     nav.replace('RegisterDone');
   };

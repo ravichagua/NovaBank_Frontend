@@ -3,7 +3,7 @@ import * as Device from 'expo-device';
 import Constants from 'expo-constants';
 import { limpiarTokens, obtenerTokenAcceso, obtenerTokenRefresco, guardarTokens } from './tokensSeguros';
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL;
+const API_URL = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
 
 if (!API_URL) {
   console.warn('EXPO_PUBLIC_API_URL no está configurada — revisa el archivo .env');
@@ -54,6 +54,10 @@ export type PublicUser = {
 type AuthResponse = { user: PublicUser; accessToken: string; refreshToken: string };
 
 async function rawRequest(path: string, options: RequestInit) {
+  if (!API_URL || (!__DEV__ && !API_URL.startsWith('https://'))) {
+    throw new ApiError(0, 'Configura una dirección HTTPS para el servicio de NovaBank.');
+  }
+
   const res = await fetch(`${API_URL}${path}`, {
     ...options,
     headers: { 'Content-Type': 'application/json', ...DEVICE_HEADERS, ...(options.headers ?? {}) },
@@ -86,6 +90,7 @@ async function refreshAccessToken(): Promise<string> {
         await guardarTokens(data.accessToken, data.refreshToken);
         return data.accessToken;
       } catch (err) {
+        if (!(err instanceof ApiError) || err.status !== 401) throw err;
         await limpiarTokens();
         throw new SessionExpiredError('Tu sesión expiró, inicia sesión nuevamente');
       }
