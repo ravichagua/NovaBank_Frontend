@@ -19,6 +19,9 @@
     "production": {
       "autoIncrement": true,
       "environment": "production",
+      "env": {
+        "NOVABANK_RELEASE": "1"
+      },
       "android": {
         "buildType": "apk"
       }

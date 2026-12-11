@@ -138,4 +138,14 @@ describe('interoperabilidad entre la app y la API REST', () => {
       details: { error: 'Saldo insuficiente' },
     });
   });
+
+  it('conserva los tokens cuando la renovación falla temporalmente', async () => {
+    fetchMock
+      .mockResolvedValueOnce(respuesta({ error: 'Token inválido o expirado' }, 401))
+      .mockResolvedValueOnce(respuesta({ error: 'Servicio no disponible' }, 503));
+    const { limpiarTokens } = require('../../src/libreria/tokensSeguros');
+
+    await expect(api.accountApi.get()).rejects.toMatchObject({ status: 503 });
+    expect(limpiarTokens).not.toHaveBeenCalled();
+  });
 });

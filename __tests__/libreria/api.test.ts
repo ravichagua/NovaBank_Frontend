@@ -24,7 +24,7 @@ jest.mock('expo-constants', () => ({
   expoConfig: { version: '1.2.3' },
 }));
 
-import {
+const {
   ApiError,
   SessionExpiredError,
   accountApi,
@@ -43,7 +43,7 @@ import {
   verificationApi,
   withdrawalsApi,
   withTimeout,
-} from '../../src/libreria/api';
+}: typeof import('../../src/libreria/api') = require('../../src/libreria/api');
 
 function jsonResponse(status: number, body: unknown) {
   return {

@@ -68,7 +68,6 @@ describe('test-utils/mockEstadoApp', () => {
     const estado = crearEstadoAppMock();
     estado.setFotoFrenteDni('x');
     estado.setNumeroFrenteDni('12345678');
-    estado.setSelfiePendiente('y');
-    await expect(estado.completarRegistro()).resolves.toEqual({ ok: true });
+    await expect(estado.completarRegistro('y')).resolves.toEqual({ ok: true });
   });
 });
